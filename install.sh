@@ -8,6 +8,28 @@ reset="\033[0m"
 
 SHPATH=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
+# Matches Ubuntu and its derivatives (Linux Mint, Pop!_OS, ...).
+is_ubuntu () {
+    grep -Eqs '^(ID|ID_LIKE)=.*ubuntu' /etc/os-release
+}
+
+install_dependencies_ubuntu () {
+    echo -e "${grey}Installing dependencies with 'apt'...${reset}"
+    sudo apt-get update
+
+    # The theme needs an SDDM built with Qt6 and the QtQuick.Effects module.
+    # Ubuntu 24.04 LTS and older provide neither.
+    if ! LC_ALL=C apt-cache depends sddm 2>/dev/null | grep -q 'libqt6quick6' ||
+        ! apt-cache show qml6-module-qtquick-effects &>/dev/null; then
+        echo -e "\n${red}Your Ubuntu release does not provide SDDM with Qt6, which this theme requires.\nUbuntu 25.10 or newer with the 'universe' repository enabled is needed.${reset}\n"
+        return 1
+    fi
+
+    sudo apt-get install sddm qt6-svg-plugins qt6-virtualkeyboard-plugin libqt6multimedia6 \
+        qml6-module-qtquick-virtualkeyboard qml6-module-qtmultimedia qml6-module-qtquick-effects \
+        qml6-module-qtquick-controls qml6-module-qtquick-layouts
+}
+
 install_dependencies () {
     if command -v pacman &>/dev/null; then
         echo -e "${grey}Installing dependencies with 'pacman'...${reset}"
@@ -65,8 +87,22 @@ apply_theme () {
     fi
 }
 
-install_dependencies ;
+# Checked first because Ubuntu also packages other tools named 'pacman', 'dnf' and 'zypper'.
+if is_ubuntu; then
+    # Applying the theme without its dependencies would break the login screen.
+    if ! install_dependencies_ubuntu; then
+        echo -e "${red}Theme was not installed.${reset}"
+        exit 1
+    fi
+else
+    install_dependencies
+fi
+
 copy_files &&
 copy_fonts ;
 apply_theme &&
 echo -e "\n${green} Theme successfully installed!${reset}"
+
+if is_ubuntu && [[ "$(cat /etc/X11/default-display-manager 2>/dev/null)" != "/usr/bin/sddm" ]]; then
+    echo -e "\nSDDM is not your default display manager. Run ${cyan}'sudo dpkg-reconfigure sddm'${reset} to select it."
+fi
